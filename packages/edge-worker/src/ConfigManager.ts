@@ -56,11 +56,19 @@ const RELOAD_MERGED_KEYS = [
 	"linearMcpConfigs",
 	"githubMcpConfigs",
 	"strictMcpConfig",
+	"toolApprovalMode",
+	"slackBlockedChannelIds",
+	"slackAllowedChannelIds",
+	"customSystemInstructions",
 	"defaultDisallowedTools",
 	"issueUpdateTrigger",
 	"maxConcurrentSessions",
 	"slackThreadFollowing",
 	"prReviewTrigger",
+	"ciFailureTrigger",
+	"mergeConflictTrigger",
+	"prBranchFreshness",
+	"githubReviewAppPolicies",
 	"userAccessControl",
 	"sandbox",
 ] as const satisfies readonly (keyof EdgeConfig)[];
@@ -356,8 +364,14 @@ export class ConfigManager extends EventEmitter {
 					parsedConfig.linearMcpConfigs || this.config.linearMcpConfigs,
 				githubMcpConfigs:
 					parsedConfig.githubMcpConfigs || this.config.githubMcpConfigs,
+				slackBlockedChannelIds: parsedConfig.slackBlockedChannelIds,
+				// Removing the field allows every unblocked Slack channel again.
+				slackAllowedChannelIds: parsedConfig.slackAllowedChannelIds,
+				customSystemInstructions: parsedConfig.customSystemInstructions,
 				strictMcpConfig:
 					parsedConfig.strictMcpConfig ?? this.config.strictMcpConfig,
+				// Removing the field restores the default allowlist behavior.
+				toolApprovalMode: parsedConfig.toolApprovalMode,
 				defaultDisallowedTools:
 					parsedConfig.defaultDisallowedTools ||
 					this.config.defaultDisallowedTools,
@@ -376,6 +390,17 @@ export class ConfigManager extends EventEmitter {
 				// otherwise keep current or default to true
 				prReviewTrigger:
 					parsedConfig.prReviewTrigger ?? this.config.prReviewTrigger,
+				// Removing the opt-in from config.json disables future CI dispatches.
+				ciFailureTrigger: parsedConfig.ciFailureTrigger === true,
+				// Removing the opt-in disables future merge conflict dispatches.
+				mergeConflictTrigger: parsedConfig.mergeConflictTrigger === true,
+				// Removing it, or any unknown value, means off.
+				prBranchFreshness:
+					parsedConfig.prBranchFreshness === "merge" ||
+					parsedConfig.prBranchFreshness === "rebase"
+						? parsedConfig.prBranchFreshness
+						: "off",
+				githubReviewAppPolicies: parsedConfig.githubReviewAppPolicies ?? [],
 				userAccessControl:
 					parsedConfig.userAccessControl ?? this.config.userAccessControl,
 				stripeCustomerId:

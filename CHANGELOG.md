@@ -4,17 +4,795 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.86] - 2026-11-25
+
+### Added
+
+- Let self-hosted Cyrus operators opt into skills from their enabled Claude Code plugins without copying them into Cyrus. Linear sessions now post a thought activity if plugin discovery fails. ([#1625](https://github.com/cyrusagents/cyrus/pull/1625))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.86
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.86
+
+#### cyrus-core
+- cyrus-core@0.2.86
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.86
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.86
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.86
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.86
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.86
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.86
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.86
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.86
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.86
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.86
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.86
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.86
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.86
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.86
+
+#### cyrus-ai
+- cyrus-ai@0.2.86
+
+## [0.2.85] - 2026-11-24
+
+### Added
+
+- Add merge conflict detection and branch freshness checks to PR Follow-through for pull requests tied to an existing session. Both settings default to off. `mergeConflictTrigger` asks the PR's session to resolve conflicts when GitHub reports `mergeable: false`. `prBranchFreshness` (`off`, `merge` or `rebase`) asks it to bring in a moved base when the PR is mergeable but behind. When both apply to a base push, Cyrus sends a single conflict prompt that uses the chosen strategy. Rebase pushes only with `--force-with-lease` pinned to the verified head. Self-hosted GitHub Apps need the **Pull request** and **Push** event subscriptions: new Apps from the setup manifest get them, and existing Apps must add them by hand. See [GitHub PR follow-through](docs/GITHUB_PR_FOLLOW_THROUGH.md). ([#1619](https://github.com/cyrusagents/cyrus/pull/1619))
+
+### Removed
+
+- Remove the generic base-branch notice that a push to a base branch streamed into running sessions. Base-moved prompts now come only from `prBranchFreshness`, and none are sent when it is `off`. ([#1619](https://github.com/cyrusagents/cyrus/pull/1619))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.85
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.85
+
+#### cyrus-core
+- cyrus-core@0.2.85
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.85
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.85
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.85
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.85
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.85
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.85
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.85
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.85
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.85
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.85
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.85
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.85
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.85
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.85
+
+#### cyrus-ai
+- cyrus-ai@0.2.85
+
+## [0.2.84] - 2026-11-24
+
+### Fixed
+
+- Verify trusted GitHub App reviews when an app owner's IP allowlist blocks the installation-token metadata lookup. ([#1621](https://github.com/cyrusagents/cyrus/pull/1621))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.84
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.84
+
+#### cyrus-core
+- cyrus-core@0.2.84
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.84
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.84
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.84
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.84
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.84
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.84
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.84
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.84
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.84
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.84
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.84
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.84
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.84
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.84
+
+#### cyrus-ai
+- cyrus-ai@0.2.84
+
+## [0.2.83] - 2026-11-18
+
+### Added
+
+- Add Slack channel allowlisting and a Linear-only wildcard in user access configuration. ([#1614](https://github.com/cyrusagents/cyrus/pull/1614))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.83
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.83
+
+#### cyrus-core
+- cyrus-core@0.2.83
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.83
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.83
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.83
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.83
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.83
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.83
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.83
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.83
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.83
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.83
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.83
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.83
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.83
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.83
+
+#### cyrus-ai
+- cyrus-ai@0.2.83
+
+## [0.2.82] - 2026-11-18
+
+### Fixed
+
+- Apply Automatic tool approval to Claude and Codex sessions started or resumed from Slack and Zulip. ([#1613](https://github.com/cyrusagents/cyrus/pull/1613))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.82
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.82
+
+#### cyrus-core
+- cyrus-core@0.2.82
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.82
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.82
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.82
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.82
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.82
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.82
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.82
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.82
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.82
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.82
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.82
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.82
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.82
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.82
+
+#### cyrus-ai
+- cyrus-ai@0.2.82
+
+## [0.2.81] - 2026-11-18
+
+### Added
+
+- Set `"toolApprovalMode": "auto"` in `config.json` to have Claude and Codex review tool approvals in issue sessions. Claude uses auto mode and Codex uses the reviewer behind `--approve-for-me`. Existing denials, sandbox limits, and configured MCP server scope still apply. Allowed tools remains the default. ([#1612](https://github.com/cyrusagents/cyrus/pull/1612))
+
+### Changed
+
+- Bundle Codex CLI and SDK 0.170.0 and use GPT-6.2 Sol when no Codex model is configured. Existing model choices remain explicit overrides. ([#1612](https://github.com/cyrusagents/cyrus/pull/1612))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.81
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.81
+
+#### cyrus-core
+- cyrus-core@0.2.81
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.81
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.81
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.81
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.81
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.81
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.81
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.81
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.81
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.81
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.81
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.81
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.81
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.81
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.81
+
+#### cyrus-ai
+- cyrus-ai@0.2.81
+
+## [0.2.80] - 2026-11-18
+
+### Added
+
+- Add per-runtime Slack channel and user block lists. Slack user blocking uses the existing access rules. ([#1610](https://github.com/cyrusagents/cyrus/pull/1610))
+- Append custom instructions to the system prompt for newly started Claude, Codex, Gemini, and OpenCode sessions.
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.80
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.80
+
+#### cyrus-core
+- cyrus-core@0.2.80
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.80
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.80
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.80
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.80
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.80
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.80
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.80
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.80
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.80
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.80
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.80
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.80
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.80
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.80
+
+#### cyrus-ai
+- cyrus-ai@0.2.80
+
+## [0.2.79] - 2026-11-16
+
+### Added
+
+- Attribute personal-device Slack replies to the verified owner with “From [owner]'s device”. Shared-runner footers are hidden for now. Omit attribution without trusted Hosted metadata or an available owner profile. Render it as a regular context block without an attachment border or model name. ([CYHOST-1477](https://linear.app/ceedar/issue/CYHOST-1477), [#1596](https://github.com/cyrusagents/cyrus/pull/1596), [#1604](https://github.com/cyrusagents/cyrus/pull/1604))
+
+### Fixed
+
+- Preserve existing provider credentials and local settings during `cyrus auth`, replace obsolete pairing credentials, and persist the selected Hosted URL for subsequent synchronization. ([CYHOST-1477](https://linear.app/ceedar/issue/CYHOST-1477), [#1596](https://github.com/cyrusagents/cyrus/pull/1596))
+- Linear card images and videos keep downloading after an OAuth token refresh that follows a config reload, instead of failing with `401 Unauthorized` until the daemon restarts. ([#1582](https://github.com/cyrusagents/cyrus/issues/1582), [#1602](https://github.com/cyrusagents/cyrus/pull/1602))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.79
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.79
+
+#### cyrus-core
+- cyrus-core@0.2.79
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.79
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.79
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.79
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.79
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.79
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.79
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.79
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.79
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.79
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.79
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.79
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.79
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.79
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.79
+
+#### cyrus-ai
+- cyrus-ai@0.2.79
+
+## [0.2.78] - 2026-11-12
+
+### Changed
+
+- **Action required: update GitHub App settings for CI failure routing.** The App owner must update the App delivering the webhooks: the Hosted operator for Hosted/proxied delivery, or the operator of a fully self-hosted App. Existing Apps are **not** updated automatically by upgrading Cyrus. ([CYPACK-1635](https://linear.app/ceedar/issue/CYPACK-1635), [#1590](https://github.com/cyrusagents/cyrus/pull/1590))
+  - In **GitHub App settings → Permissions & events → Repository permissions**, set **Commit statuses** and **Checks** to **Read-only** or higher. Keep **Pull requests** at **Read-only** or higher; retain existing **Read and write** access used by Cyrus.
+  - Under **Subscribe to events**, enable **Status** (`status`) and **Check run** (`check_run`), then save the changes. Keep existing event subscriptions enabled.
+  - For existing installations, an installation owner must **approve any newly requested permissions**. Updating the App settings alone does not grant new permissions to existing installations.
+  - Hosted-connected self-hosted users must upgrade to **cyrus-ai v0.2.78 or higher** before enabling CI feedback. Hosted shows the required/current CLI versions and an upgrade link, blocks enabling on older or unknown versions, and still permits turning the feature off. After upgrading, opt in with **CI feedback** in Hosted → Agent → Behaviours, or top-level **`"ciFailureTrigger": true`** in a directly managed `config.json`. It is off by default; config changes apply without a CLI restart. The updated self-host setup manifest covers newly created Apps, but existing Apps still need the manual updates above.
+
+### Added
+- Report device metadata during authentication and send presence heartbeats every ten minutes for personal and shared Hosted devices. Persist the paired team/device identity without changing standalone installations. ([CYHOST-1477](https://linear.app/ceedar/issue/CYHOST-1477), [#1596](https://github.com/cyrusagents/cyrus/pull/1596))
+- Route failed GitHub commit statuses (including Semaphore) and completed failing checks to the existing responsible Cyrus session, with current-revision validation, durable deduplication and bounded automatic attempts. CI continuation is opt-in via live `ciFailureTrigger` config (no restart), with escaped XML context and a Hosted Behaviour toggle. ([CYPACK-1635](https://linear.app/ceedar/issue/CYPACK-1635), [#1590](https://github.com/cyrusagents/cyrus/pull/1590))
+
+### Technical Details
+- Stabilized CI routing tests by waiting for durable dispatch completion instead of fixed delays, including slow dispatches and the per-PR attempt limit across session changes. Production concurrency guards are unchanged. ([CYPACK-1635](https://linear.app/ceedar/issue/CYPACK-1635), [#1590](https://github.com/cyrusagents/cyrus/pull/1590))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.78
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.78
+
+#### cyrus-core
+- cyrus-core@0.2.78
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.78
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.78
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.78
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.78
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.78
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.78
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.78
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.78
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.78
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.78
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.78
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.78
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.78
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.78
+
+#### cyrus-ai
+- cyrus-ai@0.2.78
+
+## [0.2.77] - 2026-11-11
+
+### Changed
+- **GitHub App settings update required:** in the Cyrus app’s **Permissions & events → Organization permissions**, set **Administration to Read-only** (`organization_administration: read`, not repository Administration) and save. **An owner of each installed organization must separately accept the permission update** under Organization Settings → GitHub Apps → Installed GitHub Apps → Cyrus → Review request, then click **Refresh** in Hosted. Keep the existing **Pull request review** webhook subscription enabled; no new subscription is needed. New setup manifests request the permission, but existing app registrations must be updated manually. ([CYPACK-1636](https://linear.app/ceedar/issue/CYPACK-1636), [#1591](https://github.com/cyrusagents/cyrus/pull/1591))
+- **Fable 5.2 support** — Claude sessions can now use `claude-fable-5-2`. Updated `@anthropic-ai/claude-agent-sdk` from `0.3.318` to [`0.3.322`](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03322), bringing Claude sessions to Claude Code 2.1.322 with fixes for resumed warm sessions, hook decisions, worktree skill reloads, MCP server replacement, and transcript saves; updated `@anthropic-ai/sdk` from `^1.5.0` to [`^1.7.0`](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.7.0), adding current Admin API errors, models, organization webhooks, and reporting filters. The bundled Claude tool registry remains unchanged at 30 tools. ([CYPACK-1634](https://linear.app/ceedar/issue/CYPACK-1634/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1589](https://github.com/cyrusagents/cyrus/pull/1589))
+
+### Added
+- Allow explicitly selected GitHub Apps to request changes, scoped to the receiving Cyrus installation and organization. The optional **Include review suggestions** setting also accepts submitted commented reviews with inline findings (including Codex), as one batch per review. Suggestions default off per organization. App reviews default to denied, require verified GitHub App identity, and honor PR Review Trigger; comment mentions keep their existing behavior. Hosted configuration requires **cyrus-ai v0.2.77 or higher** (packaged by this PR). ([CYPACK-1636](https://linear.app/ceedar/issue/CYPACK-1636), [#1591](https://github.com/cyrusagents/cyrus/pull/1591))
+- `userAccessControl` now applies to Slack: add `{ "slackId": "U012AB3CD" }` entries to `allowedUsers` or `blockedUsers`, and only listed users can start or continue a Slack session. Everyone else is ignored silently by default, or answered with the block message on an @mention when `blockBehavior` is `"comment"`. Lists without Slack entries leave Slack unchanged. See [User Access Control](docs/CONFIG_FILE.md#user-access-control). ([#1587](https://github.com/cyrusagents/cyrus/issues/1587))
+
+### Fixed
+- Slack thread replies in threads Cyrus was never mentioned in no longer get the 👀 receipt reaction; ignored messages leave no trace. ([#1544](https://github.com/cyrusagents/cyrus/issues/1544))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.77
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.77
+
+#### cyrus-core
+- cyrus-core@0.2.77
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.77
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.77
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.77
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.77
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.77
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.77
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.77
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.77
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.77
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.77
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.77
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.77
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.77
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.77
+
+#### cyrus-ai
+- cyrus-ai@0.2.77
+
+## [0.2.76] - 2026-11-06
+
+### Changed
+- Updated `@anthropic-ai/claude-agent-sdk` from `0.3.281` to [`0.3.318`](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03318), bringing Claude sessions to Claude Code 2.1.318, and updated `@anthropic-ai/sdk` from `^0.128.0` to [`^1.5.0`](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.5.0). Cyrus explicitly retains its existing manual permission policy for both cold and pre-warmed resumed sessions, even when loaded settings select auto or accept-edits mode; the accumulated SDK update also improves queued-message interruption, hook failure reporting, sandbox/settings controls, task and session metadata, write-loss reporting, and typed API error details. ([CYPACK-1623](https://linear.app/ceedar/issue/CYPACK-1623/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1583](https://github.com/cyrusagents/cyrus/pull/1583))
+
+### Added
+- Plane support: assign the Cyrus app to a [Plane](https://plane.so) work item and it works the whole item, as with a Linear delegation; mention it in a comment to ask or instruct it. Progress, questions and replies show on the Plane agent run, and follow-up replies in the run's thread reach the running session. Because Plane only shows an agent's progress on paid plans, the agent also keeps a short "Working on it" reply in its thread while it works and removes it when it answers. Sessions get Plane tools to read the work item, download its attachments, comment and mention people, attach the pull requests they open, and change its state. Uses Plane's agent apps, available on Plane Cloud and self-hosted Plane Commercial Edition (including its free plan); enable it with the `PLANE_*` settings described in [docs/PLANE.md](docs/PLANE.md). ([#1581](https://github.com/cyrusagents/cyrus/pull/1581))
+
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.76
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.76
+
+#### cyrus-core
+- cyrus-core@0.2.76
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.76
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.76
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.76
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.76
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.76
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.76
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.76
+
+#### cyrus-plane-event-transport
+- cyrus-plane-event-transport@0.2.76
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.76
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.76
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.76
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.76
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.76
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.76
+
+#### cyrus-ai
+- cyrus-ai@0.2.76
+
+## [0.2.75] - 2026-11-03
+
+_v0.2.74 was prepared but never published to npm. Its changes, listed under 0.2.74 below, are first published in this release._
+
 ### Changed
 - Moved the Cyrus Inbox plugin package to a separately maintained private repository. The CLI, runtime and `post_message_to_codex` tool are unchanged. ([#1558](https://github.com/cyrusagents/cyrus/pull/1558))
 
 ### Fixed
+- Managed GitHub commands now refuse removed, expired or unreadable installation credentials instead of falling back to stale session or cached authentication; unmanaged self-host authentication is preserved. ([CYPACK-1522](https://linear.app/ceedar/issue/CYPACK-1522), [#1487](https://github.com/cyrusagents/cyrus/pull/1487))
+- GitHub webhook deliveries from the three newly published IP ranges are now accepted by the fallback allowlist, preventing affected GitHub mentions from being rejected. ([CYPACK-1611](https://linear.app/ceedar/issue/CYPACK-1611), [#1573](https://github.com/cyrusagents/cyrus/pull/1573))
+- If the Cloudflare tunnel process exits unexpectedly after connecting, Cyrus now restarts it automatically instead of staying unreachable until you restart Cyrus. Restarts back off from 1 second up to 60 seconds between attempts. After 10 consecutive failed restarts Cyrus stops retrying and logs an error asking you to restart it. Stopping Cyrus, or a tunnel that fails during startup, no longer leaves a `cloudflared` process running. ([#1566](https://github.com/cyrusagents/cyrus/pull/1566))
 - Label routing now respects a repository's `teamKeys`. An issue labeled `Design` in one Linear team no longer routes to another team's repository that routes its own `Design` label, and no longer starts a multi-repository session against both. Repositories without `teamKeys` keep matching their routing labels across the whole workspace. ([#1393](https://github.com/cyrusagents/cyrus/issues/1393), [#1532](https://github.com/cyrusagents/cyrus/pull/1532))
+- Feedback sent with `linear_agent_give_feedback` now reaches child sessions that were restored after a restart. Before, it was dropped with a `not found in any repository` error and the child never resumed. ([#1562](https://github.com/cyrusagents/cyrus/pull/1562))
 
 ### Security
+- Updated Axios to `1.21.0` and its `follow-redirects` dependency to `1.16.2`, fixing a high-severity custom credential disclosure advisory and restoring a zero-advisory audit. ([CYPACK-1608](https://linear.app/ceedar/issue/CYPACK-1608/address-open-security-patches-for-cyrus-cli), [#1569](https://github.com/cyrusagents/cyrus/pull/1569))
 - Patched high-severity Zod collection-validation and body-parser compressed-body denial-of-service vulnerabilities plus fast-uri URL handling issues, while keeping upgraded Cursor session state under the Cyrus home directory. ([CYPACK-1603](https://linear.app/ceedar/issue/CYPACK-1603/address-open-security-patches-for-cyrus-cli), [#1563](https://github.com/cyrusagents/cyrus/pull/1563))
 - Updated Fastify to `5.12.7` across the CLI dependency graph, fixing a header-schema validation bypass and restoring a zero-advisory audit. ([CYPACK-1597](https://linear.app/ceedar/issue/CYPACK-1597/address-open-security-patches-for-cyrus-cli), [#1555](https://github.com/cyrusagents/cyrus/pull/1555))
 
-## [0.2.74] - 2026-10-21
+### Packages
+
+#### cyrus-cloudflare-tunnel-client
+- cyrus-cloudflare-tunnel-client@0.2.75
+
+#### cyrus-mcp-tools
+- cyrus-mcp-tools@0.2.75
+
+#### cyrus-core
+- cyrus-core@0.2.75
+
+#### cyrus-claude-runner
+- cyrus-claude-runner@0.2.75
+
+#### cyrus-config-updater
+- cyrus-config-updater@0.2.75
+
+#### cyrus-linear-event-transport
+- cyrus-linear-event-transport@0.2.75
+
+#### cyrus-github-event-transport
+- cyrus-github-event-transport@0.2.75
+
+#### cyrus-gitlab-event-transport
+- cyrus-gitlab-event-transport@0.2.75
+
+#### cyrus-slack-event-transport
+- cyrus-slack-event-transport@0.2.75
+
+#### cyrus-zulip-event-transport
+- cyrus-zulip-event-transport@0.2.75
+
+#### cyrus-simple-agent-runner
+- cyrus-simple-agent-runner@0.2.75
+
+#### cyrus-opencode-runner
+- cyrus-opencode-runner@0.2.75
+
+#### cyrus-codex-runner
+- cyrus-codex-runner@0.2.75
+
+#### cyrus-cursor-runner
+- cyrus-cursor-runner@0.2.75
+
+#### cyrus-gemini-runner
+- cyrus-gemini-runner@0.2.75
+
+#### cyrus-edge-worker
+- cyrus-edge-worker@0.2.75
+
+#### cyrus-ai
+- cyrus-ai@0.2.75 ([CYPACK-1618](https://linear.app/ceedar/issue/CYPACK-1618/run-a-release), [#1579](https://github.com/cyrusagents/cyrus/pull/1579))
+
+## [0.2.74] - 2026-10-21 (not published)
 
 ### Added
 - Added the operator-configurable `codexSandboxMode` for issue and chat sessions, retaining `workspace-write` by default and supporting opt-in native read-only or full host access without browser-specific integrations. ([#1521](https://github.com/cyrusagents/cyrus/pull/1521))

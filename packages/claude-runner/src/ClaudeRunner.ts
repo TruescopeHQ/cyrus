@@ -45,6 +45,10 @@ import type {
 	ClaudeRunnerEvents,
 	ClaudeSessionInfo,
 } from "./types.js";
+import {
+	discoverUserPluginSkills,
+	userPluginSkillsEnabled,
+} from "./user-plugin-skills.js";
 
 // AbortError is no longer exported in v1.0.95, so we define it locally
 export class AbortError extends Error {
@@ -287,8 +291,10 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 		this.cyrusHome = config.cyrusHome;
 		this.formatter = new ClaudeMessageFormatter();
 
-		// Create canUseTool callback if onAskUserQuestion is provided
-		if (config.onAskUserQuestion) {
+		// Create canUseTool callback if onAskUserQuestion is provided. In auto
+		// approval mode it is always installed so calls the classifier cannot
+		// decide are denied instead of falling through.
+		if (config.onAskUserQuestion || this.isAutoApproval()) {
 			this.canUseToolCallback = this.createCanUseToolCallback();
 		}
 
@@ -296,6 +302,11 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 		if (config.onMessage) this.on("message", config.onMessage);
 		if (config.onError) this.on("error", config.onError);
 		if (config.onComplete) this.on("complete", config.onComplete);
+	}
+
+	/** Whether this run uses provider-native automatic tool review. */
+	private isAutoApproval(): boolean {
+		return this.config.toolApprovalMode === "auto";
 	}
 
 	/**
@@ -320,6 +331,19 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 		): Promise<PermissionResult> => {
 			// Only intercept AskUserQuestion tool
 			if (toolName !== "AskUserQuestion") {
+				if (this.isAutoApproval()) {
+					// permissionMode "auto" only reaches canUseTool when its
+					// classifier cannot decide. There is no interactive approver,
+					// so deny rather than bypass the review.
+					this.logger.info(
+						`Denied ${toolName}: automatic review did not approve it (toolApprovalMode=auto)`,
+					);
+					return {
+						behavior: "deny",
+						message:
+							"Automatic permission review did not approve this tool call and no interactive approver is available. Try a different approach.",
+					};
+				}
 				// Allow all other tools to proceed normally
 				return {
 					behavior: "allow",
@@ -525,10 +549,16 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				promptForQuery = this.streamingPrompt;
 			}
 
-			// Process allowed directories by adding Read patterns to allowedTools
-			let processedAllowedTools = this.config.allowedTools
-				? [...this.config.allowedTools]
-				: undefined;
+			// Process allowed directories by adding Read patterns to allowedTools.
+			// In auto approval mode the ordinary allowed-tool list is NOT
+			// pre-approved, so the provider's automatic review evaluates those
+			// calls. Cyrus's own directory Read grants below are kept, and
+			// disallowedTools (explicit + home-directory denials) still apply.
+			const autoApproval = this.isAutoApproval();
+			let processedAllowedTools =
+				this.config.allowedTools && !autoApproval
+					? [...this.config.allowedTools]
+					: undefined;
 			if (
 				this.config.allowedDirectories &&
 				this.config.allowedDirectories.length > 0
@@ -650,6 +680,44 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 
 			const isDebugLogging = this.logger.getLevel() === LogLevel.DEBUG;
 
+			const env: NodeJS.ProcessEnv = {
+				...buildBaseSessionEnv(),
+				// CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is intentionally NOT set while
+				// the Linux bubblewrap sandbox side effects it triggers are being
+				// investigated. The sandbox requirements precheck is still run
+				// above so the diagnostics remain available when we re-enable.
+				// See: CYPACK-1108.
+				...this.repositoryEnv,
+				...this.config.additionalEnv,
+				// When logging at DEBUG level, enable the SDK's own debug output so
+				// --debug-to-stderr and DEBUG=1 propagate to the Claude subprocess.
+				// Explicitly set or unset to override any leaked value from process.env.
+				DEBUG_CLAUDE_AGENT_SDK: isDebugLogging ? "1" : undefined,
+			};
+
+			let skills = this.config.skills;
+			if (Array.isArray(skills) && userPluginSkillsEnabled()) {
+				try {
+					const installed = await discoverUserPluginSkills({
+						cwd: this.config.workingDirectory,
+						configDir: env.CLAUDE_CONFIG_DIR,
+					});
+					const configuredSkills = new Set(skills);
+					const added = installed.filter((name) => !configuredSkills.has(name));
+					skills = [...configuredSkills, ...added];
+					if (!this.config.resumeSessionId) {
+						this.logger.info(
+							`Added user plugin skills: ${added.map((name) => JSON.stringify(name).slice(1, -1)).join(", ") || "none"}`,
+						);
+					}
+				} catch {
+					const warning =
+						"Could not list enabled Claude Code plugins. Continuing with Cyrus skills. Check that claude is on the Cyrus process PATH.";
+					this.logger.warn(warning);
+					this.config.onUserPluginSkillsWarning?.(warning);
+				}
+			}
+
 			const queryOptions: Parameters<typeof query>[0] = {
 				prompt: promptForQuery,
 				options: {
@@ -669,20 +737,13 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					// particularly with CLAUDE.md files, settings files, and custom slash commands,
 					// see: https://docs.claude.com/en/docs/claude-code/sdk/migration-guide#settings-sources-no-longer-loaded-by-default
 					settingSources: ["user", "project", "local"],
-					env: {
-						...buildBaseSessionEnv(),
-						// CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is intentionally NOT set while
-						// the Linux bubblewrap sandbox side effects it triggers are being
-						// investigated. The sandbox requirements precheck is still run
-						// above so the diagnostics remain available when we re-enable.
-						// See: CYPACK-1108.
-						...this.repositoryEnv,
-						...this.config.additionalEnv,
-						// When logging at DEBUG level, enable the SDK's own debug output so
-						// --debug-to-stderr and DEBUG=1 propagate to the Claude subprocess.
-						// Explicitly set or unset to override any leaked value from process.env.
-						DEBUG_CLAUDE_AGENT_SDK: isDebugLogging ? "1" : undefined,
-					},
+					// Preserve the pre-0.3.286 SDK permission policy: Cyrus tool rules
+					// and canUseTool handle approvals, regardless of permissions.defaultMode,
+					// provider, or telemetry. Omission now lets Claude Code select auto.
+					// toolApprovalMode "auto" opts into Claude's classifier-based
+					// review; canUseTool then denies anything it cannot decide.
+					permissionMode: autoApproval ? "auto" : "default",
+					env,
 					...(this.config.workingDirectory && {
 						cwd: this.config.workingDirectory,
 					}),
@@ -722,9 +783,7 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					strictMcpConfig: this.config.strictMcpConfig ?? true,
 					hooks: this.buildHooksWithPendingWorkRecorder(),
 					...(this.config.plugins?.length && { plugins: this.config.plugins }),
-					...(this.config.skills !== undefined && {
-						skills: this.config.skills,
-					}),
+					...(skills !== undefined && { skills }),
 					...(this.config.tools !== undefined && { tools: this.config.tools }),
 					...(this.config.maxTurns && { maxTurns: this.config.maxTurns }),
 					...(this.config.outputFormat && {

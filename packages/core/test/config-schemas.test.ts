@@ -28,6 +28,24 @@ describe("EdgeConfigSchema", () => {
 		).toBe(false);
 	});
 
+	it("accepts toolApprovalMode allowlist/auto and keeps it optional", () => {
+		expect(
+			EdgeConfigSchema.parse({ repositories: [] }).toolApprovalMode,
+		).toBeUndefined();
+		for (const mode of ["allowlist", "auto"]) {
+			expect(
+				EdgeConfigSchema.parse({ repositories: [], toolApprovalMode: mode })
+					.toolApprovalMode,
+			).toBe(mode);
+		}
+		expect(
+			EdgeConfigSchema.safeParse({
+				repositories: [],
+				toolApprovalMode: "bypass",
+			}).success,
+		).toBe(false);
+	});
+
 	it("accepts strict MCP configuration as a top-level boolean", () => {
 		const enabled = EdgeConfigSchema.parse({
 			repositories: [baseRepository],
@@ -83,6 +101,28 @@ describe("EdgeConfigSchema", () => {
 			expect(result.data.repositories[0]?.opencode?.config).toEqual(
 				config.repositories[0].opencode.config,
 			);
+		}
+	});
+
+	it("accepts Slack user IDs alongside Linear identifiers in userAccessControl", () => {
+		const config = {
+			userAccessControl: {
+				allowedUsers: [
+					"usr_1",
+					{ id: "usr_2" },
+					{ email: "lead@company.com" },
+					{ slackId: "U012AB3CD" },
+				],
+				blockedUsers: [{ slackId: "U999BLOCK" }],
+			},
+			repositories: [baseRepository],
+		};
+
+		const result = EdgeConfigSchema.safeParse(config);
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.userAccessControl).toEqual(config.userAccessControl);
 		}
 	});
 

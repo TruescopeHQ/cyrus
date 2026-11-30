@@ -4,6 +4,77 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+## [0.2.86] - 2026-11-25
+
+- Release 0.2.86 (CYPACK-1661); no internal-only changes since 0.2.85.
+
+## [0.2.85] - 2026-11-24
+
+### Added
+
+- Add `GitHubFollowThroughRouter` on `/github-webhook` for merge conflicts and branch freshness, with one per-PR dispatch journal under `merge-conflict-dispatch/`. It acknowledges with `followThroughProtocol: 1`. Hosted admission comes in the Bearer-only `x-cyrus-follow-through` header, which is ignored in signature mode. Also add the F1 drive `apps/f1/github-follow-through-drive.mjs`, covering signed direct and proxy delivery.
+
+## [0.2.84] - 2026-11-24
+
+### Changed
+
+- Record the GitHub review App metadata release verification. ([#1621](https://github.com/cyrusagents/cyrus/pull/1621))
+
+## [0.2.83] - 2026-11-18
+
+### Changed
+
+- Allow the withdrawn development-only picomatch advisory for this release while requiring a clean production dependency audit.
+- Record the Slack access-control runtime verification for the coordinated release. ([#1614](https://github.com/cyrusagents/cyrus/pull/1614))
+
+## [0.2.82] - 2026-11-18
+
+### Changed
+
+- Record the Slack and Zulip release test drive and allow the development-only picomatch audit exception for this version. ([#1613](https://github.com/cyrusagents/cyrus/pull/1613))
+
+## [0.2.81] - 2026-11-18
+
+### Changed
+
+- Record validation for automatic approvals and extend the release-only development audit exception to v0.2.81. ([#1612](https://github.com/cyrusagents/cyrus/pull/1612))
+
+## [0.2.80] - 2026-11-18
+
+### Changed
+
+- Add hosted configuration fields and live reload support for Slack access controls and custom system instructions.
+
+## [0.2.79] - 2026-11-16
+
+### Changed
+- Recorded v0.2.79 release verification. ([CYPACK-1649](https://linear.app/ceedar/issue/CYPACK-1649/run-a-release))
+
+### Fixed
+- Check the tunnel startup timers' own handles in cleanup tests instead of process-wide timer counts, preventing unrelated timer expiry from failing CI while retaining leak detection. ([CYHOST-1477](https://linear.app/ceedar/issue/CYHOST-1477), [#1604](https://github.com/cyrusagents/cyrus/pull/1604))
+
+## [0.2.78] - 2026-11-12
+
+### Changed
+- Recorded v0.2.78 release verification, including the CI failure routing F1 drive. Bumped `@modelcontextprotocol/sdk` to ^1.32.2 and refreshed hono / @hono/node-server to patched versions to clear `pnpm audit`. ([CYPACK-1641](https://linear.app/ceedar/issue/CYPACK-1641/run-a-release))
+
+## [0.2.77] - 2026-11-11
+
+### Changed
+- Recorded v0.2.77 release verification, including a live F1 drive of Claude Code 2.1.322 tool use and session resume. ([CYPACK-1638](https://linear.app/ceedar/issue/CYPACK-1638/run-a-release), [#1593](https://github.com/cyrusagents/cyrus/pull/1593))
+- Release packaging: set all 18 coordinated public workspace packages, including `cyrus-ai`, to **0.2.77**, matching the Hosted GitHub App review minimum. Publication remains a separate release step. ([CYPACK-1636](https://linear.app/ceedar/issue/CYPACK-1636), [#1591](https://github.com/cyrusagents/cyrus/pull/1591))
+
+## [0.2.76] - 2026-11-06
+
+### Changed
+- Recorded release verification for all 18 packages, including authenticated Claude tool execution, session continuity, and the pre-warmed manual-permission path. ([CYPACK-1624](https://linear.app/ceedar/issue/CYPACK-1624/run-a-release), [#1584](https://github.com/cyrusagents/cyrus/pull/1584))
+- Added installed-package and warm-session permission-contract coverage plus a retained [compatibility and acceptance record](apps/f1/test-drives/2026-11-05-cypack-1623-anthropic-sdk-acceptance.md) for the Anthropic SDK update. Cold and opt-in warm sessions now explicitly retain Cyrus's manual permission mode even when loaded settings request `auto` or `acceptEdits`. The runtime receipt binds the reviewed source, packed and installed artifacts, exact SDK/native versions, and intended Claude identity before requiring ordered successful Read and Bash results; it also rejects post-result session write loss. ([CYPACK-1623](https://linear.app/ceedar/issue/CYPACK-1623/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1583](https://github.com/cyrusagents/cyrus/pull/1583))
+
+## [0.2.75] - 2026-11-03
+
+### Changed
+- Recorded release verification for the combined v0.2.74 and v0.2.75 payload; v0.2.74 passed its dry run but was never published, so its changes first ship in v0.2.75. ([CYPACK-1618](https://linear.app/ceedar/issue/CYPACK-1618/run-a-release), [#1579](https://github.com/cyrusagents/cyrus/pull/1579))
+
 ## [0.2.74] - 2026-10-21
 
 ### Added

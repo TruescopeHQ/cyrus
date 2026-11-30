@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { LinearClient } from "@linear/sdk";
@@ -16,6 +16,7 @@ import {
 	ClaudeRunner,
 	HttpSessionStore,
 	normalizeMcpHttpTransport,
+	userPluginSkillsEnabled,
 } from "cyrus-claude-runner";
 import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
 import { CodexRunner } from "cyrus-codex-runner";
@@ -49,6 +50,7 @@ import type {
 	SerializableEdgeWorkerState,
 	SessionStartMessage,
 	StopSignalMessage,
+	ToolApprovalMode,
 	UnassignMessage,
 	UserPromptMessage,
 	Webhook,
@@ -85,6 +87,7 @@ import {
 import { CursorRunner } from "cyrus-cursor-runner";
 import { GeminiRunner } from "cyrus-gemini-runner";
 import {
+	allowedReviewAppIds,
 	extractCommentAuthor,
 	extractCommentBody,
 	extractCommentId,
@@ -97,16 +100,18 @@ import {
 	extractRepoName,
 	extractRepoOwner,
 	extractSessionKey,
+	formatReviewFindings,
 	GitHubAppTokenProvider,
 	GitHubCommentService,
 	type GitHubCommentWebhookEvent,
 	GitHubEventTransport,
-	type GitHubPushPayload,
 	type GitHubWebhookEvent,
 	isCommentOnPullRequest,
 	isIssueCommentPayload,
 	isPullRequestReviewCommentPayload,
 	isPullRequestReviewPayload,
+	loadReviewFindings,
+	resolveReviewAppId,
 	stripMention,
 } from "cyrus-github-event-transport";
 import type { GitLabWebhookEvent } from "cyrus-gitlab-event-transport";
@@ -143,6 +148,12 @@ import {
 } from "cyrus-mcp-tools";
 import { OpenCodeRunner } from "cyrus-opencode-runner";
 import {
+	PlaneAgentRunCoordinator,
+	PlaneApiClient,
+	PlaneEventTransport,
+	PlaneIssueTrackerService,
+} from "cyrus-plane-event-transport";
+import {
 	SlackEventTransport,
 	type SlackWebhookEvent,
 } from "cyrus-slack-event-transport";
@@ -161,7 +172,10 @@ import type { ChatSessionHandlerDeps } from "./ChatSessionHandler.js";
 import { ChatSessionHandler } from "./ChatSessionHandler.js";
 import { ConfigManager, type RepositoryChanges } from "./ConfigManager.js";
 import { DefaultSkillsDeployer } from "./DefaultSkillsDeployer.js";
+import { DeviceHeartbeat } from "./DeviceHeartbeat.js";
 import { EgressProxy } from "./EgressProxy.js";
+import { GitHubCiRouter } from "./GitHubCiRouter.js";
+import { GitHubFollowThroughRouter } from "./GitHubFollowThroughRouter.js";
 import { GitService } from "./GitService.js";
 import { GlobalSessionRegistry } from "./GlobalSessionRegistry.js";
 import { McpConfigService } from "./McpConfigService.js";
@@ -233,6 +247,8 @@ export class EdgeWorker extends EventEmitter {
 	private gitLabEventTransport: GitLabEventTransport | null = null; // GitLab event transport for forwarded GitLab webhooks
 	private slackEventTransport: SlackEventTransport | null = null;
 	private zulipEventTransport: ZulipEventTransport | null = null;
+	private planeIssueTracker: PlaneIssueTrackerService | null = null; // Plane agent runs (PLANE_* env vars)
+	private planeEventTransport: PlaneEventTransport | null = null;
 	private zulipChatSessionHandler: ChatSessionHandler<ZulipWebhookEvent> | null =
 		null;
 	private chatSessionHandler: ChatSessionHandler<SlackWebhookEvent> | null =
@@ -296,12 +312,15 @@ export class EdgeWorker extends EventEmitter {
 	 * worktrees and are resumable from any host.
 	 */
 	private claudeSessionStore: SessionStore | null = null;
+	private deviceHeartbeat = new DeviceHeartbeat();
 	/**
 	 * Tracks recently processed issue-update webhook keys to prevent
 	 * duplicate deliveries from Linear's at-least-once delivery.
 	 * Key format: `${createdAt}:${issueId}`
 	 */
 	private processedIssueUpdateKeys = new Set<string>();
+	/** Bounded review-level deduplication, including concurrent and queued suggestions. */
+	private processedGitHubSuggestionKeys = new Set<string>();
 
 	/**
 	 * Sessions parked due to blocked-by dependencies.
@@ -561,6 +580,16 @@ export class EdgeWorker extends EventEmitter {
 			}
 		}
 
+		// Plane is configured by env vars; its repositories use the tracker's
+		// workspace key as their linearWorkspaceId.
+		this.planeIssueTracker = this.createPlaneIssueTracker();
+		if (this.planeIssueTracker) {
+			this.issueTrackers.set(
+				this.planeIssueTracker.workspaceKey,
+				this.planeIssueTracker,
+			);
+		}
+
 		// Create activity sinks per workspace (one per workspace, mirrors issueTrackers)
 		for (const [workspaceId, issueTracker] of this.issueTrackers) {
 			this.activitySinks.set(
@@ -611,11 +640,16 @@ export class EdgeWorker extends EventEmitter {
 			getCyrusToolsMcpUrl: () => this.getCyrusToolsMcpUrl(),
 			createCyrusToolsOptions: (parentSessionId) =>
 				this.createCyrusToolsOptions(parentSessionId),
+			getTrackerMcpServers: (workspaceId) =>
+				this.planeIssueTracker?.workspaceKey === workspaceId
+					? { plane: this.planeIssueTracker.toolsMcpServerConfig() }
+					: undefined,
 		});
 		this.runnerConfigBuilder = new RunnerConfigBuilder(
 			this.toolPermissionResolver,
 			this.mcpConfigService,
 			this.runnerSelectionService,
+			() => this.config.customSystemInstructions,
 		);
 		this.activityPoster = new ActivityPoster(
 			this.issueTrackers,
@@ -687,35 +721,7 @@ export class EdgeWorker extends EventEmitter {
 			});
 		}
 
-		// Start config file watcher via ConfigManager
-		this.configManager.on(
-			"configChanged",
-			async (changes: RepositoryChanges) => {
-				const strictMcpConfigChanged =
-					(this.config.strictMcpConfig ?? true) !==
-					(changes.newConfig.strictMcpConfig ?? true);
-				if (strictMcpConfigChanged) {
-					for (const warmSession of this.warmInstances.values()) {
-						warmSession.close();
-					}
-					this.warmInstances.clear();
-				}
-				this.updateLinearWorkspaceTokens(changes.newConfig);
-				await this.removeDeletedRepositories(changes.removed);
-				await this.updateModifiedRepositories(changes.modified);
-				await this.addNewRepositories(changes.added);
-				// Live-update sandbox / egress proxy settings
-				await this.applySandboxConfigChanges(changes.newConfig);
-				this.config = EdgeWorker.normalizeConfigPaths(changes.newConfig);
-				this.configManager.setConfig(changes.newConfig);
-				this.runnerSelectionService.setConfig(changes.newConfig);
-				this.toolPermissionResolver.setConfig(changes.newConfig);
-				this.runnerSlots.setLimit(
-					changes.newConfig.maxConcurrentSessions ?? Number.POSITIVE_INFINITY,
-				);
-			},
-		);
-		this.configManager.startConfigWatcher();
+		this.startConfigWatcher();
 
 		// Start egress proxy if sandbox is enabled.
 		// The proxy intercepts Bash-spawned subprocess traffic only (git, gh, npm, etc.).
@@ -770,6 +776,7 @@ export class EdgeWorker extends EventEmitter {
 
 		// Start shared application server (this also starts Cloudflare tunnel if CLOUDFLARE_TOKEN is set)
 		await this.sharedApplicationServer.start();
+		this.deviceHeartbeat.start();
 	}
 
 	/**
@@ -896,6 +903,7 @@ export class EdgeWorker extends EventEmitter {
 		this.registerGitLabEventTransport();
 		this.registerSlackEventTransport();
 		this.registerZulipEventTransport();
+		this.registerPlaneEventTransport();
 
 		// 3. Create and register ConfigUpdater (both platforms)
 		this.configUpdater = new ConfigUpdater(
@@ -961,6 +969,96 @@ export class EdgeWorker extends EventEmitter {
 	 * Register the GitHub event transport for receiving forwarded GitHub webhooks from CYHOST.
 	 * This creates a /github-webhook endpoint that handles @cyrusagent mentions on GitHub PRs.
 	 */
+	private async prepareCiPrompt(
+		session: CyrusAgentSession,
+		repository: RepositoryConfig,
+		prompt: string,
+		/** Names the follow-up in errors: CI failures or merge conflicts. */
+		label = "CI",
+	): Promise<() => Promise<void>> {
+		if (this.agentSessionManager.getSession(session.id) !== session) {
+			throw new Error(
+				`${label} continuation unavailable for this session origin`,
+			);
+		}
+		if (session.status === "error")
+			throw new Error(
+				`${label} cannot resume an errored or stopped session automatically`,
+			);
+		const runner = session.agentRunner;
+		if (runner?.isRunning()) {
+			if (!runner.supportsStreamingInput || !runner.addStreamMessage) {
+				throw new Error(
+					`${label} session is busy; redeliver after its turn completes`,
+				);
+			}
+			return async () => {
+				if (session.agentRunner !== runner || !runner.isRunning())
+					throw new Error(`${label} session changed before delivery`);
+				runner.addStreamMessage!(prompt);
+			};
+		}
+		const resumeId =
+			session.claudeSessionId ??
+			session.geminiSessionId ??
+			session.codexSessionId ??
+			session.cursorSessionId ??
+			session.opencodeSessionId;
+		if (!resumeId) throw new Error(`${label} session has no resumable runner`);
+		if (!existsSync(session.workspace.path))
+			throw new Error(`${label} workspace no longer exists`);
+		if (
+			session.issueContext?.trackerId !== "github" &&
+			!session.id.startsWith("github-")
+		) {
+			const workspaceId = requireLinearWorkspaceId(repository);
+			return async () => {
+				// A user may have resumed the session during GitHub validation.
+				if (session.agentRunner?.isRunning())
+					throw new Error(`${label} session became busy`);
+				await this.resumeAgentSession(
+					session,
+					repository,
+					session.id,
+					this.agentSessionManager,
+					prompt,
+					"",
+					false,
+					[],
+					workspaceId,
+					50,
+				);
+			};
+		}
+		const { config, runnerType } = await this.buildAgentRunnerConfig(
+			session,
+			repository,
+			session.id,
+			undefined,
+			this.toolPermissionResolver.buildGithubAllowedTools(repository),
+			[
+				repository.repositoryPath,
+				...Object.values(session.workspace.repoPaths ?? {}),
+			],
+			this.buildDisallowedTools(repository),
+			resumeId,
+			undefined,
+			undefined,
+			50,
+			undefined,
+			this.buildSkillSessionContext(repository, undefined, session),
+			"github",
+		);
+		return async () => {
+			if (session.agentRunner?.isRunning())
+				throw new Error(`${label} session became busy`);
+			const resumed = this.createRunnerForType(runnerType, config);
+			this.agentSessionManager.addAgentRunner(session.id, resumed);
+			await this.savePersistedState();
+			await resumed.start(prompt);
+		};
+	}
+
 	private registerGitHubEventTransport(): void {
 		// Use direct GitHub signature verification only when BOTH:
 		// 1. GITHUB_WEBHOOK_SECRET is set (we have the secret to verify)
@@ -978,7 +1076,54 @@ export class EdgeWorker extends EventEmitter {
 			? process.env.GITHUB_WEBHOOK_SECRET!
 			: process.env.CYRUS_API_KEY || "";
 
+		const ciRouter = new GitHubCiRouter({
+			enabled: () => this.config.ciFailureTrigger === true,
+			home: this.cyrusHome,
+			repositories: () => [...this.repositories.values()],
+			sessions: () => this.getAllKnownSessions(),
+			token: (repository, installationToken) =>
+				this.resolveGitHubToken(
+					{ installationToken } as GitHubWebhookEvent,
+					repository,
+				),
+			prepare: (session, repository, prompt) =>
+				this.prepareCiPrompt(session, repository, prompt),
+			onDispatchError: (sessionId) =>
+				this.logger.error(
+					`CI dispatch failed for session ${sessionId}; inspect ci-dispatch journal before redelivery`,
+				),
+		});
+		const followThroughRouter = new GitHubFollowThroughRouter({
+			conflictsEnabled: () => this.config.mergeConflictTrigger === true,
+			freshness: () =>
+				this.config.prBranchFreshness === "merge" ||
+				this.config.prBranchFreshness === "rebase"
+					? this.config.prBranchFreshness
+					: "off",
+			home: this.cyrusHome,
+			repositories: () => [...this.repositories.values()],
+			sessions: () => this.getAllKnownSessions(),
+			token: (repository, installationToken) =>
+				this.resolveGitHubToken(
+					{ installationToken } as GitHubWebhookEvent,
+					repository,
+				),
+			prepare: (session, repository, prompt) =>
+				this.prepareCiPrompt(session, repository, prompt, "PR follow-through"),
+			onDispatchError: (sessionId) =>
+				this.logger.error(
+					`PR follow-through dispatch failed for session ${sessionId}; inspect merge-conflict-dispatch journal before redelivery`,
+				),
+			onCheckError: (error) =>
+				this.logger.warn(
+					`PR follow-through check failed: ${error instanceof Error ? error.message : String(error)}`,
+				),
+		});
 		this.gitHubEventTransport = new GitHubEventTransport({
+			handleCiFailure: (failure, context) =>
+				ciRouter.handle(failure, context.installationToken),
+			handleFollowThrough: (event, context) =>
+				followThroughRouter.receive(event, context),
 			fastifyServer: this.sharedApplicationServer.getFastifyInstance(),
 			verificationMode,
 			secret,
@@ -990,18 +1135,9 @@ export class EdgeWorker extends EventEmitter {
 
 		// Listen for legacy GitHub webhook events (deprecated, kept for backward compatibility)
 		this.gitHubEventTransport.on("event", (event: GitHubWebhookEvent) => {
-			// Route push events to the base branch notification handler
-			if (event.eventType === "push") {
-				this.handleGitHubPushWebhook(event.payload as GitHubPushPayload).catch(
-					(error) => {
-						this.logger.error(
-							"Failed to handle GitHub push webhook",
-							error instanceof Error ? error : new Error(String(error)),
-						);
-					},
-				);
-				return;
-			}
+			// Pushes have no generic handling: PR follow-through decides every
+			// prompt about a moved base, and sends none when it is off.
+			if (event.eventType === "push") return;
 			this.handleGitHubWebhook(event as GitHubCommentWebhookEvent).catch(
 				(error) => {
 					this.logger.error(
@@ -1136,6 +1272,11 @@ export class EdgeWorker extends EventEmitter {
 					chatRunnerType ?? this.runnerSelectionService.getDefaultRunner();
 				return this.createRunnerForType(runnerType, {
 					...config,
+					// Read the current mode for new and resumed chat runners.
+					...(this.config.toolApprovalMode === "auto" &&
+						(runnerType === "claude" || runnerType === "codex") && {
+							toolApprovalMode: "auto" as const,
+						}),
 					model: this.getDefaultModelForRunner(runnerType),
 					fallbackModel: this.getDefaultFallbackModelForRunner(runnerType),
 				});
@@ -1181,6 +1322,107 @@ export class EdgeWorker extends EventEmitter {
 	> {
 		return [this.chatSessionHandler, this.zulipChatSessionHandler].filter(
 			(handler) => handler !== null,
+		);
+	}
+
+	/**
+	 * Plane (self-hosted or cloud) agent runs. Enabled when PLANE_BASE_URL,
+	 * PLANE_WORKSPACE_SLUG, PLANE_CLIENT_ID and PLANE_CLIENT_SECRET are set.
+	 * The app installation id comes from PLANE_APP_INSTALLATION_ID, or from
+	 * the OAuth install redirect (saved to <cyrusHome>/plane-installation.json).
+	 */
+	private createPlaneIssueTracker(): PlaneIssueTrackerService | null {
+		const baseUrl = process.env.PLANE_BASE_URL?.trim().replace(/\/+$/, "");
+		const workspaceSlug = process.env.PLANE_WORKSPACE_SLUG?.trim();
+		const clientId = process.env.PLANE_CLIENT_ID?.trim();
+		const clientSecret = process.env.PLANE_CLIENT_SECRET?.trim();
+		if (!baseUrl || !workspaceSlug || !clientId || !clientSecret) {
+			return null;
+		}
+		const appInstallationId =
+			process.env.PLANE_APP_INSTALLATION_ID?.trim() ||
+			this.readPlaneInstallations()[workspaceSlug] ||
+			"";
+		const api = new PlaneApiClient({
+			baseUrl,
+			workspaceSlug,
+			clientId,
+			clientSecret,
+			appInstallationId,
+		});
+		return new PlaneIssueTrackerService(api, `plane-${workspaceSlug}`);
+	}
+
+	private planeInstallationsPath(): string {
+		return join(this.cyrusHome, "plane-installation.json");
+	}
+
+	private readPlaneInstallations(): Record<string, string> {
+		try {
+			return JSON.parse(readFileSync(this.planeInstallationsPath(), "utf8"));
+		} catch {
+			return {};
+		}
+	}
+
+	/**
+	 * Register the Plane webhook (agent runs) and OAuth install routes, if
+	 * Plane is configured. Plane's agent events become Linear-shaped agent
+	 * session webhooks, so they go through the same handling as Linear's.
+	 */
+	private registerPlaneEventTransport(): void {
+		const tracker = this.planeIssueTracker;
+		if (!tracker) {
+			return;
+		}
+		const webhookSecret = process.env.PLANE_WEBHOOK_SECRET?.trim() || "";
+		if (!webhookSecret) {
+			this.logger.warn(
+				"PLANE_WEBHOOK_SECRET is not set: Plane webhooks are accepted unsigned. Only do this on a local test instance.",
+			);
+		}
+
+		const coordinator = new PlaneAgentRunCoordinator({
+			tracker,
+			isKnownSession: (runId) =>
+				Boolean(this.agentSessionManager.getSession(runId)) ||
+				this.repositoryRouter.hasPendingSelection(runId),
+			dispatch: (webhook) =>
+				this.handleWebhook(
+					webhook as unknown as Webhook,
+					Array.from(this.repositories.values()),
+				),
+		});
+
+		this.planeEventTransport = new PlaneEventTransport({
+			fastifyServer: this.sharedApplicationServer.getFastifyInstance(),
+			webhookSecret,
+			onInstall: (query) => {
+				const installationId = query.app_installation_id!;
+				tracker.api.setAppInstallationId(installationId);
+				const installations = this.readPlaneInstallations();
+				installations[tracker.api.workspaceSlug] = installationId;
+				writeFileSync(
+					this.planeInstallationsPath(),
+					JSON.stringify(installations, null, 2),
+					{ mode: 0o600 },
+				);
+				this.logger.info(
+					`Plane app installed in ${tracker.api.workspaceSlug} (installation ${installationId})`,
+				);
+				return `Cyrus is installed in the Plane workspace "${tracker.api.workspaceSlug}". You can close this tab.`;
+			},
+		});
+		this.planeEventTransport.on("event", (payload) => {
+			void coordinator.handle(payload);
+		});
+		this.planeEventTransport.on("error", (error: Error) => {
+			this.handleError(error);
+		});
+		this.planeEventTransport.register();
+
+		this.logger.info(
+			`✅ Plane event transport registered for ${tracker.api.baseUrl} (workspace ${tracker.api.workspaceSlug}, key ${tracker.workspaceKey})${tracker.api.isInstalled ? "" : " — app not installed yet"}`,
 		);
 	}
 
@@ -1277,7 +1519,16 @@ export class EdgeWorker extends EventEmitter {
 		const slackAdapter = new SlackChatAdapter(
 			chatRepositoryProvider,
 			this.logger,
-			{ repositoryRoutingContext: routingContext, cyrusAppBaseUrl },
+			{
+				repositoryRoutingContext: routingContext,
+				cyrusAppBaseUrl,
+				userAccessControl: this.userAccessControl,
+				isBlocked: (channelId) =>
+					this.config.slackBlockedChannelIds?.includes(channelId) === true,
+				isChannelAllowed: (channelId) =>
+					this.config.slackAllowedChannelIds === undefined ||
+					this.config.slackAllowedChannelIds.includes(channelId),
+			},
 		);
 
 		if (
@@ -1394,6 +1645,8 @@ export class EdgeWorker extends EventEmitter {
 		let githubPrQueueKey: string | undefined;
 		let hasReservedGitHubPrSlot = reservedGitHubPrSlot;
 		let githubPrSlotReleased = false;
+		let suggestionKey: string | undefined;
+		let suggestionAccepted = false;
 
 		try {
 			// Only handle comments on pull requests
@@ -1404,17 +1657,27 @@ export class EdgeWorker extends EventEmitter {
 
 			const repoFullName = extractRepoFullName(event);
 			const prNumber = extractPRNumber(event);
-			const commentBody = extractCommentBody(event);
+			let commentBody = extractCommentBody(event);
 			const commentAuthor = extractCommentAuthor(event);
 			const prTitle = extractPRTitle(event);
 			const sessionKey = extractSessionKey(event);
 			githubPrQueueKey = sessionKey;
 
 			const isPullRequestReview = isPullRequestReviewPayload(event.payload);
+			const isSuggestion =
+				isPullRequestReviewPayload(event.payload) &&
+				event.payload.review.state === "commented" &&
+				event.payload.review.user.type === "Bot" &&
+				Boolean(event.payload.review.commit_id) &&
+				event.payload.review.commit_id === event.payload.pull_request.head.sha;
 
 			// Skip comments from the bot itself to prevent infinite loops
 			const botUsername = process.env.GITHUB_BOT_USERNAME;
-			if (botUsername && commentAuthor === botUsername) {
+			if (
+				botUsername &&
+				(commentAuthor === botUsername ||
+					commentAuthor === `${botUsername}[bot]`)
+			) {
 				this.logger.debug(
 					`Ignoring comment from bot user @${botUsername} on ${repoFullName}#${prNumber}`,
 				);
@@ -1424,7 +1687,10 @@ export class EdgeWorker extends EventEmitter {
 			// For pull_request_review events, defensively check review state
 			// (must happen before the mention check — reviews don't contain @mentions)
 			if (isPullRequestReviewPayload(event.payload)) {
-				if (event.payload.review.state !== "changes_requested") {
+				if (
+					event.payload.action !== "submitted" ||
+					(event.payload.review.state !== "changes_requested" && !isSuggestion)
+				) {
 					this.logger.debug(
 						`Ignoring pull_request_review with state: ${event.payload.review.state}`,
 					);
@@ -1440,6 +1706,63 @@ export class EdgeWorker extends EventEmitter {
 					`PR review trigger is disabled, ignoring pull_request_review on ${repoFullName}#${prNumber}`,
 				);
 				return;
+			}
+
+			// App reviews default to denied, including direct signed deliveries.
+			// Resolve identity again here; forwarding headers are not covered by GitHub's signature.
+			if (
+				isPullRequestReviewPayload(event.payload) &&
+				event.payload.review.user.type === "Bot"
+			) {
+				if (event.payload.review.user.id === event.payload.pull_request.user.id)
+					return;
+				const ids = allowedReviewAppIds(
+					this.config.githubReviewAppPolicies,
+					event.payload.installation?.id.toString(),
+					event.payload.repository.owner,
+					isSuggestion,
+				);
+				if (ids.length === 0) return;
+				try {
+					const token = await this.resolveGitHubToken(event);
+					const appId = token
+						? await resolveReviewAppId(event.payload.review.user, token)
+						: null;
+					if (!appId || !ids.includes(appId)) return;
+					// Never accept reviews from the app used to run Cyrus itself.
+					const selfLogin = process.env.GITHUB_APP_SLUG;
+					if (selfLogin && commentAuthor === `${selfLogin}[bot]`) return;
+					if (isSuggestion) {
+						// Do not double-enqueue a review delivered under different webhook IDs.
+						const key = `${event.payload.installation?.id}:${repoFullName}:${prNumber}:${event.payload.review.id}`;
+						if (
+							!reservedGitHubPrSlot &&
+							this.processedGitHubSuggestionKeys.has(key)
+						)
+							return;
+						suggestionKey = key;
+						this.processedGitHubSuggestionKeys.add(key);
+						const findings = await loadReviewFindings(
+							{
+								owner: extractRepoOwner(event),
+								repo: extractRepoName(event),
+								pullNumber: prNumber!,
+								reviewId: event.payload.review.id,
+								authorId: event.payload.review.user.id,
+								commitId: event.payload.review.commit_id,
+							},
+							token!,
+						);
+						if (!findings.length) return;
+						commentBody = `Review suggestions from @${commentAuthor}:\n\n${formatReviewFindings(findings)}`;
+					}
+				} catch (error) {
+					this.logger.warn(
+						"Could not verify GitHub review app; ignoring review",
+						error instanceof Error ? error : new Error(String(error)),
+					);
+					return;
+				}
 			}
 
 			// Only trigger on comments that mention the bot (when configured)
@@ -1542,6 +1865,7 @@ export class EdgeWorker extends EventEmitter {
 				if (this.activeGitHubPrSessions.has(sessionKey)) {
 					const queue = this.queuedGitHubPrEvents.get(sessionKey) ?? [];
 					queue.push(event);
+					suggestionAccepted = true;
 					this.queuedGitHubPrEvents.set(sessionKey, queue);
 					this.logger.info(
 						`Queued GitHub webhook for ${repoFullName}#${prNumber}; ${queue.length} event(s) waiting`,
@@ -1577,7 +1901,9 @@ export class EdgeWorker extends EventEmitter {
 						owner: extractRepoOwner(event),
 						repo: extractRepoName(event),
 						issueNumber: prNumber,
-						body: "Received your change request. Getting started on those changes now.",
+						body: isSuggestion
+							? "Received the review suggestions. Getting started on those findings now."
+							: "Received your change request. Getting started on those changes now.",
 					})
 					.catch((err: unknown) => {
 						this.logger.warn(
@@ -1790,6 +2116,7 @@ export class EdgeWorker extends EventEmitter {
 
 			// Start the session and handle completion
 			try {
+				suggestionAccepted = true;
 				const sessionInfo = await runner.start(taskInstructions);
 				this.logger.info(`GitHub session started: ${sessionInfo.sessionId}`);
 
@@ -1819,6 +2146,12 @@ export class EdgeWorker extends EventEmitter {
 			) {
 				this.advanceGitHubPrQueue(githubPrQueueKey);
 			}
+			if (suggestionKey && !suggestionAccepted)
+				this.processedGitHubSuggestionKeys.delete(suggestionKey);
+			if (this.processedGitHubSuggestionKeys.size > 1000) {
+				for (const key of [...this.processedGitHubSuggestionKeys].slice(0, 500))
+					this.processedGitHubSuggestionKeys.delete(key);
+			}
 			this.activeWebhookCount--;
 		}
 	}
@@ -1841,107 +2174,6 @@ export class EdgeWorker extends EventEmitter {
 			});
 		} else {
 			this.activeGitHubPrSessions.delete(sessionKey);
-		}
-	}
-
-	/**
-	 * Handle GitHub push webhook events.
-	 * When a base branch receives new commits, find active sessions tracking that
-	 * branch and stream a rebase notification to the running agent.
-	 */
-	private async handleGitHubPushWebhook(
-		payload: GitHubPushPayload,
-	): Promise<void> {
-		// Only handle branch pushes (refs/heads/*), not tags
-		if (!payload.ref.startsWith("refs/heads/")) {
-			return;
-		}
-
-		// Ignore branch deletions
-		if (payload.deleted) {
-			return;
-		}
-
-		const branchName = payload.ref.replace("refs/heads/", "");
-		const repoFullName = payload.repository.full_name;
-
-		// Find the matching repository config
-		const repository = this.findRepositoryByGitHubUrl(repoFullName);
-		if (!repository) {
-			this.logger.debug(
-				`No repository configured for GitHub push from ${repoFullName}`,
-			);
-			return;
-		}
-
-		// Find active sessions tracking this branch as their base branch
-		const sessions = this.agentSessionManager.getSessionsByBaseBranch(
-			branchName,
-			repository.id,
-		);
-
-		if (sessions.length === 0) {
-			this.logger.debug(
-				`No active sessions tracking base branch ${branchName} for ${repository.name}`,
-			);
-			return;
-		}
-
-		// Build a notification prompt with commit summary
-		const commitCount = payload.commits.length;
-		const commitSummary = payload.commits
-			.slice(0, 5)
-			.map((c) => `- ${c.message.split("\n")[0]}`)
-			.join("\n");
-		const moreCommits =
-			commitCount > 5 ? `\n- ... and ${commitCount - 5} more` : "";
-
-		const notification = `<base_branch_update>
-<branch>${branchName}</branch>
-<repository>${repoFullName}</repository>
-<commit_count>${commitCount}</commit_count>
-<compare_url>${payload.compare}</compare_url>
-<commits>
-${commitSummary}${moreCommits}
-</commits>
-<guidance>
-Your base branch \`${branchName}\` has received ${commitCount} new commit(s). Consider rebasing your working branch onto the updated base to avoid merge conflicts. You can do this with: \`git fetch origin && git rebase origin/${branchName}\`
-</guidance>
-</base_branch_update>`;
-
-		this.logger.info(
-			`Base branch ${branchName} updated (${commitCount} commits) — notifying ${sessions.length} active session(s)`,
-		);
-
-		// Stream notification to the first running session that supports streaming
-		const sortedSessions = [...sessions].sort(
-			(a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0),
-		);
-
-		for (const session of sortedSessions) {
-			const existingRunner = session.agentRunner;
-			const isRunning = existingRunner?.isRunning() || false;
-
-			if (
-				isRunning &&
-				existingRunner?.supportsStreamingInput &&
-				existingRunner.addStreamMessage
-			) {
-				// Best-effort notification; a steer-only backend may reject it if no
-				// turn is active. Don't let that throw out of the update handler.
-				try {
-					existingRunner.addStreamMessage(notification);
-					this.logger.debug(
-						`[base-branch-update] Streamed notification to session ${session.id} for branch ${branchName}`,
-					);
-					break;
-				} catch (error) {
-					this.logger.debug(
-						`[base-branch-update] Stream rejected for session ${session.id}; skipping`,
-						{ error: error instanceof Error ? error.message : String(error) },
-					);
-				}
-			}
 		}
 	}
 
@@ -2148,7 +2380,7 @@ ${reviewBody}
 - After making changes, commit and push them to the branch
 - Respond with a concise summary of the changes you made`;
 
-		return `You are working on a GitHub Pull Request that has received a change request review.
+		return `You are working on a GitHub Pull Request that has received ${isPullRequestReviewPayload(event.payload) && event.payload.review.state === "commented" ? "review suggestions from an explicitly allowed app" : "a change request review"}.
 
 ## Context
 - **Repository**: ${repoFullName}
@@ -2860,8 +3092,10 @@ ${taskSection}`;
 	 * Stop the edge worker
 	 */
 	async stop(): Promise<void> {
+		this.deviceHeartbeat.stop();
 		// Stop config file watcher
 		await this.configManager.stop();
+		this.planeIssueTracker?.dispose();
 
 		try {
 			await this.savePersistedState();
@@ -3053,6 +3287,50 @@ ${taskSection}`;
 		} catch {
 			return false;
 		}
+	}
+
+	/** Register live configuration updates before watching the file. */
+	private startConfigWatcher(): void {
+		// Start config file watcher via ConfigManager
+		this.configManager.on(
+			"configChanged",
+			async (changes: RepositoryChanges) => {
+				const strictMcpConfigChanged =
+					(this.config.strictMcpConfig ?? true) !==
+					(changes.newConfig.strictMcpConfig ?? true);
+				// Warm sessions bake permission/MCP options in at startup, so
+				// discard them when any of those inputs change.
+				const toolApprovalModeChanged =
+					(this.config.toolApprovalMode ?? "allowlist") !==
+					(changes.newConfig.toolApprovalMode ?? "allowlist");
+				if (
+					strictMcpConfigChanged ||
+					toolApprovalModeChanged ||
+					this.config.customSystemInstructions !==
+						changes.newConfig.customSystemInstructions
+				) {
+					for (const warmSession of this.warmInstances.values()) {
+						warmSession.close();
+					}
+					this.warmInstances.clear();
+				}
+				this.updateLinearWorkspaceTokens(changes.newConfig);
+				await this.removeDeletedRepositories(changes.removed);
+				await this.updateModifiedRepositories(changes.modified);
+				await this.addNewRepositories(changes.added);
+				// Live-update sandbox / egress proxy settings
+				await this.applySandboxConfigChanges(changes.newConfig);
+				this.config = EdgeWorker.normalizeConfigPaths(changes.newConfig);
+				this.userAccessControl.setGlobalConfig(this.config.userAccessControl);
+				this.configManager.setConfig(changes.newConfig);
+				this.runnerSelectionService.setConfig(changes.newConfig);
+				this.toolPermissionResolver.setConfig(changes.newConfig);
+				this.runnerSlots.setLimit(
+					changes.newConfig.maxConcurrentSessions ?? Number.POSITIVE_INFINITY,
+				);
+			},
+		);
+		this.configManager.startConfigWatcher();
 	}
 
 	/**
@@ -4872,6 +5150,11 @@ ${taskSection}`;
 					undefined, // maxTurns
 					linearWorkspaceId,
 					this.buildSkillSessionContext(primaryRepo, fullIssue, session),
+					"linear",
+					this.toolPermissionResolver.hasPromptScopedToolPolicy(
+						repositories,
+						promptType,
+					),
 				);
 
 			log.debug(
@@ -5651,6 +5934,19 @@ ${taskSection}`;
 	}
 
 	/**
+	 * Effective `toolApprovalMode` for an issue session. Prompt-scoped tool
+	 * policies (e.g. read-only scopers) are intentionally restricted and stay
+	 * on the allowlist.
+	 */
+	private resolveToolApprovalMode(
+		promptScopedToolPolicy = false,
+	): ToolApprovalMode {
+		return this.config.toolApprovalMode === "auto" && !promptScopedToolPolicy
+			? "auto"
+			: "allowlist";
+	}
+
+	/**
 	 * Instantiate the appropriate runner for the given type.
 	 *
 	 * Every runner is wrapped so its `start()`/`startStreaming()` hold a
@@ -6374,10 +6670,7 @@ ${taskSection}`;
 			? this.repositories.get(childRepoId)
 			: undefined;
 
-		if (
-			!childRepo ||
-			!this.agentSessionManager.hasAgentRunner(childSessionId)
-		) {
+		if (!childRepo) {
 			console.error(
 				`[EdgeWorker] Child session ${childSessionId} not found in any repository`,
 			);
@@ -6875,6 +7168,12 @@ ${input.userComment}
 		 * Defaults to `"linear"` (the pre-platform-aware behavior).
 		 */
 		sessionPlatform: "linear" | "github" | "gitlab" = "linear",
+		/**
+		 * True when the tool lists come from a prompt-specific (label prompt /
+		 * promptDefaults) policy. Those intentionally restricted sessions keep
+		 * the allowlist even when `toolApprovalMode` is `"auto"`.
+		 */
+		promptScopedToolPolicy = false,
 	): Promise<{ config: AgentRunnerConfig; runnerType: RunnerType }> {
 		const log = this.logger.withContext({
 			sessionId,
@@ -6919,6 +7218,7 @@ ${input.userComment}
 					? this.config.linearMcpConfigs
 					: this.config.githubMcpConfigs,
 			strictMcpConfig: this.config.strictMcpConfig,
+			toolApprovalMode: this.resolveToolApprovalMode(promptScopedToolPolicy),
 			linearWorkspaceId,
 			cyrusHome: this.cyrusHome,
 			// Org-matched GitHub App installation token (pushed by cyrus-hosted):
@@ -6948,11 +7248,32 @@ ${input.userComment}
 			requireLinearWorkspaceId,
 		});
 
+		if (
+			result.runnerType === "claude" &&
+			sessionPlatform === "linear" &&
+			linearWorkspaceId
+		) {
+			result.config.onUserPluginSkillsWarning = (warning) => {
+				void this.activityPoster.postThoughtActivity(
+					sessionId,
+					linearWorkspaceId,
+					warning,
+				);
+			};
+		}
+
 		// Attach pre-warmed session if available (only for Claude runner).
 		// Skipped entirely when warm sessions are not enabled.
 		if (result.runnerType === "claude" && this.isWarmSessionsEnabled()) {
 			const warmSession = this.warmInstances.get(sessionId);
-			if (warmSession) {
+			if (warmSession && result.config.toolApprovalMode === "auto") {
+				// Warm startup options cannot carry ClaudeRunner's protected
+				// auto-mode policy (deny-only canUseTool, sandbox, home-dir
+				// denials), so auto sessions always run a cold query.
+				this.warmInstances.delete(sessionId);
+				warmSession.close();
+				log.debug("Discarding pre-warmed session: toolApprovalMode=auto");
+			} else if (warmSession) {
 				this.warmInstances.delete(sessionId);
 				(
 					result.config as AgentRunnerConfig & { warmSession?: WarmQuery }
@@ -7142,6 +7463,8 @@ ${input.userComment}
 	 * `CYRUS_ENABLE_WARM_SESSIONS=1` (or `=true`).
 	 */
 	private isWarmSessionsEnabled(): boolean {
+		// Pre-warmed SDK sessions cannot accept a new skill allowlist.
+		if (userPluginSkillsEnabled()) return false;
 		const raw = process.env.CYRUS_ENABLE_WARM_SESSIONS;
 		if (!raw) return false;
 		const v = raw.toLowerCase().trim();
@@ -7186,6 +7509,13 @@ ${input.userComment}
 
 		if (candidates.length === 0) {
 			this.logger.debug("No Claude sessions to pre-warm");
+			return;
+		}
+
+		// Auto approval needs ClaudeRunner's cold-query protections, which
+		// WarmQuery cannot accept; skip prewarming entirely.
+		if (this.config.toolApprovalMode === "auto") {
+			this.logger.info("Skipping session pre-warm: toolApprovalMode=auto");
 			return;
 		}
 
@@ -7256,9 +7586,9 @@ ${input.userComment}
 						(repoConfig.model as string | undefined) ||
 						"claude-opus-4-6";
 
-					// Build allowed/disallowed tools — same as what buildAgentRunnerConfig() uses.
-					// Without these, startup() inherits the user's defaultMode ("default"),
-					// which causes macOS permission prompts for file writes.
+					// Build the same permission policy that the live runner uses. WarmQuery
+					// handles the first prompt directly, so these startup options cannot rely
+					// on ClaudeRunner.start() to override loaded settings.defaultMode.
 					const allowedTools = this.buildAllowedTools(repo);
 					const disallowedTools = this.buildDisallowedTools(repo);
 
@@ -7271,6 +7601,7 @@ ${input.userComment}
 							...(allowedTools.length > 0 && { allowedTools }),
 							...(disallowedTools.length > 0 && { disallowedTools }),
 							settingSources: ["user", "project", "local"],
+							permissionMode: "default",
 							strictMcpConfig: this.config.strictMcpConfig ?? true,
 							// CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is intentionally not set here;
 							// see CYPACK-1108 and ClaudeRunner.start() for context.
@@ -7278,6 +7609,11 @@ ${input.userComment}
 						},
 					});
 
+					// Config may have switched to auto while startup was in flight.
+					if (this.config.toolApprovalMode === "auto") {
+						warm.close();
+						return;
+					}
 					this.warmInstances.set(session.id, warm);
 					this.logger.info(
 						`Pre-warmed session ${session.id} (${session.issueContext?.issueIdentifier ?? "unknown"})`,
@@ -7729,6 +8065,11 @@ ${input.userComment}
 				maxTurns, // Pass maxTurns if specified
 				resolvedWorkspaceId,
 				this.buildSkillSessionContext(repository, fullIssue, session),
+				"linear",
+				this.toolPermissionResolver.hasPromptScopedToolPolicy(
+					repository,
+					promptType,
+				),
 			);
 
 		// Create the appropriate runner based on session state
@@ -7878,6 +8219,12 @@ ${input.userComment}
 					this.config.linearWorkspaces[linearWorkspaceId].linearRefreshToken =
 						tokens.refreshToken;
 				}
+				// A config reload replaces this.config, so AttachmentService may
+				// still hold an older workspaces object. The file watcher will not
+				// push this token either, because it compares against this.config.
+				this.attachmentService.setLinearWorkspaces(
+					this.config.linearWorkspaces ?? {},
+				);
 
 				// Persist tokens to config.json
 				await this.saveOAuthTokens({

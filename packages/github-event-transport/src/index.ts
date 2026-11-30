@@ -1,3 +1,14 @@
+export { type GitHubCiFailure, parseGitHubCiFailure } from "./ci-failure.js";
+export {
+	FOLLOW_THROUGH_HEADER,
+	FOLLOW_THROUGH_PROTOCOL,
+	type FollowThroughAdmission,
+	type FollowThroughStrategy,
+	formatFollowThroughAdmission,
+	type GitHubFollowThroughEvent,
+	parseFollowThroughAdmission,
+	parseGitHubFollowThroughEvent,
+} from "./follow-through.js";
 export type { GitHubAppTokenProviderConfig } from "./GitHubAppTokenProvider.js";
 export {
 	createAppJwt,
@@ -33,6 +44,11 @@ export {
 	isPullRequestReviewPayload,
 	stripMention,
 } from "./github-webhook-utils.js";
+export {
+	allowedReviewAppIds,
+	resolveReviewAppId,
+} from "./review-app-identity.js";
+export { formatReviewFindings, loadReviewFindings } from "./review-findings.js";
 export type {
 	GitHubComment,
 	GitHubCommentEventType,

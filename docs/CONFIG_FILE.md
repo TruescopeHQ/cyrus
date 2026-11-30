@@ -287,7 +287,7 @@ Note: Linear MCP tools (`mcp__linear`) are always included automatically. Slack 
 
 ## User Access Control
 
-Control which Linear users can delegate issues to Cyrus. Supports both global configuration and per-repository overrides.
+Control which users can delegate issues to Cyrus from Linear, and which can prompt it from Slack. Supports both global configuration and per-repository overrides.
 
 ### `userAccessControl` (object)
 
@@ -295,23 +295,25 @@ Can be configured at the global level or per-repository.
 
 **Properties:**
 
-- **`allowedUsers`** (array) - Users allowed to delegate issues. If specified, ONLY these users can trigger sessions. Omit to allow everyone.
+- **`allowedUsers`** (array) - Users allowed to delegate issues. If specified, only these users can trigger Linear sessions; Slack is restricted only when the list has `slackId` entries (see below). Omit to allow everyone.
 - **`blockedUsers`** (array) - Users blocked from delegating issues. Takes precedence over allowedUsers.
 - **`blockBehavior`** (string) - What happens when a blocked user tries to delegate:
   - `"silent"` (default) - Ignore the webhook quietly
   - `"comment"` - Post a message explaining the user is not authorized
 - **`blockMessage`** (string) - Custom message when blockBehavior is "comment". Supports template variables:
-  - `{{userName}}` - The user's display name
-  - `{{userId}}` - The user's Linear ID
+  - `{{userName}}` - The user's display name (on Slack, an @mention of the user)
+  - `{{userId}}` - The user's Linear or Slack ID
 
   Default: `"{{userName}}, you are not authorized to delegate issues to this agent."`
 
 **User Identifiers:**
 
-Users can be specified in three formats:
+User identifiers can be specified as follows:
 - String (treated as Linear user ID): `"usr_abc123"`
 - Object with ID: `{ "id": "usr_abc123" }`
 - Object with email: `{ "email": "user@example.com" }` (case-insensitive)
+- Object with Slack ID: `{ "slackId": "U012AB3CD" }` (Slack sessions only)
+- Linear wildcard: `{ "id": "*" }` (`allowedUsers` only) admits every Linear user with a Linear ID. A delegation without one does not match it. It never matches a Slack user, and it is not a pattern anywhere else: a bare `"*"` string, or `{ "id": "*" }` in `blockedUsers`, only matches the literal ID `*`. Blocks still apply first, and a repository `allowedUsers` still replaces the global list for that repository.
 
 **Example - Global configuration:**
 
@@ -351,6 +353,56 @@ Users can be specified in three formats:
 - **blockedUsers**: Repository config EXTENDS global (merged/additive)
 - **blockBehavior**: Repository config OVERRIDES global
 - **blockMessage**: Repository config OVERRIDES global
+
+### Slack sessions
+
+The same lists gate who can start or continue a Slack session, keyed by the Slack user ID on the message (`U012AB3CD`, shown under "Copy member ID" in a Slack profile):
+
+- Only `{ "slackId": ... }` entries match a Slack user. An `allowedUsers` list restricts Linear whenever it is present; it restricts Slack only when it contains Slack entries or is empty, so a Linear-only list leaves Slack open.
+- Slack sessions are not bound to a repository, so only the global `userAccessControl` applies; repository-level lists are ignored for Slack.
+- A user who fails the check cannot prompt the agent. With `"silent"` (default) nothing happens, not even the receipt reaction. With `"comment"` their @mention is answered with the block message; their thread replies are still dropped silently. Their messages remain visible to the agent as thread context, like any other message in the thread.
+- Threads Cyrus was never mentioned in are ignored either way.
+- `"comment"` suits a single worker. When several workers share one Slack app, keep the default `"silent"`, or every worker that does not list the author posts a notice.
+- Cyrus hot-reloads updates to the configured Slack user and channel lists.
+
+Several workers can share one Slack app, for example one per engineer running on their own machine. Each worker lists its owner, so only that worker answers the owner's mentions:
+
+```json
+{
+  "userAccessControl": {
+    "allowedUsers": [
+      { "id": "usr_alice" },
+      { "slackId": "U012ALICE" }
+    ]
+  },
+  "repositories": [...]
+}
+```
+
+### Slack allowlist
+
+To restrict Slack without restricting Linear, combine the Linear wildcard with Slack user IDs, and optionally list the Slack channels Cyrus may respond in with the top-level `slackAllowedChannelIds`:
+
+```json
+{
+  "userAccessControl": {
+    "allowedUsers": [
+      { "id": "*" },
+      { "slackId": "U012AB3CD" }
+    ]
+  },
+  "slackAllowedChannelIds": ["C012AB3CD"],
+  "repositories": [...]
+}
+```
+
+- **Users only**: list `{ "id": "*" }` plus the `{ "slackId": ... }` entries, and omit `slackAllowedChannelIds`. A Slack message without a user ID is denied.
+- **Channels only**: omit `allowedUsers` (or use `[{ "id": "*" }]` alone, which does not restrict Slack users) and set `slackAllowedChannelIds`.
+- **Both**: a Slack message must come from a listed user in a listed channel.
+- **Nobody**: `"slackAllowedChannelIds": []` denies every Slack channel, while `[{ "id": "*" }]` keeps Linear open.
+- `slackAllowedChannelIds` omitted allows every channel. `slackBlockedChannelIds` and `blockedUsers` still apply first.
+- Both checks run on every @mention and thread reply, including replies in threads Cyrus is already following. Messages from channels outside the list are always ignored silently; a user outside the list follows `blockBehavior`.
+- `slackAllowedChannelIds` takes effect on config reload, without a restart.
 
 ---
 
@@ -548,6 +600,51 @@ in progress. Removing the field restores `workspace-write` for new runners.
 Selecting `read-only` or full access takes precedence over a generated filesystem
 profile and uses the corresponding native Codex mode.
 
+---
+
+### `toolApprovalMode`
+
+Controls how tool calls are approved in Claude and Codex issue sessions (Linear,
+GitHub, GitLab) and chat sessions (Slack, Zulip). Accepted values:
+
+- `allowlist` (default when omitted): existing behavior. The resolved allowed-tool
+  lists pre-approve tools.
+- `auto`: provider-native automatic review.
+  - **Claude** runs with `permissionMode: "auto"`: Claude's classifier approves or
+    denies calls. The ordinary allowed-tool list is not pre-approved, so those
+    calls are reviewed too. Any call the classifier cannot decide is denied
+    because no one is available to approve it interactively. `AskUserQuestion`
+    still goes to the Linear question flow.
+  - **Codex** threads start and resume with `approvalPolicy: "on-request"` and
+    `approvalsReviewer: "auto_review"`, the equivalent of `codex --approve-for-me`.
+    Codex's reviewer decides on sandbox escalations. The existing sandbox and
+    filesystem/network profile stay in place, and `danger-full-access` is lowered
+    to `workspace-write` in this mode. Cyrus denies any approval, permission-grant,
+    elicitation, or user-input request that still reaches it for an auto thread.
+    It never accepts one automatically. If the Codex version does not confirm
+    `auto_review`, a warning is logged and those requests are still denied.
+
+```json
+{
+  "toolApprovalMode": "auto"
+}
+```
+
+In `auto` mode the following still apply: `disallowedTools` / `defaultDisallowedTools`,
+home-directory read denials, MCP server scope (Codex still uses `allowedTools` to choose
+which MCP tools are enabled), and sandbox settings. These stay on the allowlist:
+
+- sessions whose tools come from a prompt-specific policy (`labelPrompts.<type>` or
+  `promptDefaults.<type>` `allowedTools`/`disallowedTools`, e.g. a `readOnly` scoper)
+- Gemini, Cursor, and OpenCode runners
+
+Config reloads affect newly constructed runners, including resumed chat sessions.
+An active chat runner keeps its mode until it is recreated. Pre-warmed Claude sessions
+(`CYRUS_ENABLE_WARM_SESSIONS`) are not used in `auto` mode: prewarming is skipped,
+existing warm instances are closed when the mode switches to `auto`, and auto
+sessions always start a fresh, fully protected query. Codex runs auto and
+allowlist threads on separate app-server processes.
+
 
 ## Tool Configuration Priority
 
@@ -615,3 +712,27 @@ Each repository configuration includes these required fields:
 - `linearWorkspaceId` - Linear workspace UUID (references a key in `linearWorkspaces`)
 
 These fields are managed automatically during setup. For self-hosted instances, use the `cyrus self-auth-linear` and `cyrus self-add-repo` commands.
+
+### GitHub App review requests
+
+Starting with the planned `cyrus-ai` 0.2.77 release, `githubReviewAppPolicies` grants selected GitHub Apps permission to trigger change-request reviews. No apps are allowed by default. Hosted manages these policies per organization; self-managed configurations can set them explicitly:
+
+```json
+{
+  "prReviewTrigger": true,
+  "githubReviewAppPolicies": [
+    {
+      "installationId": "123456",
+      "organization": "your-org",
+      "appIds": [20150]
+    }
+  ]
+}
+```
+
+Set `includeSuggestions: true` on an organization policy to also process submitted `COMMENTED` reviews with inline findings from its allowed apps. It defaults to false. Cyrus verifies the reviewer and fetches that review’s findings as one batch; status comments, reactions, empty reviews and human commented reviews do not trigger it. The master `prReviewTrigger` still applies.
+
+
+`installationId` is the receiving Cyrus installation. `appIds` contains GitHub **App IDs**, not installation IDs or bot user IDs. The runtime matches both installation and organization, verifies the review author's Bot node and GitHub App identity, and only acts on `changes_requested` reviews when `prReviewTrigger` permits them. Unverifiable apps, self reviews, and API errors are denied. Comment @mention behavior is unchanged. An empty or removed policy list revokes access on config reload.
+
+For discovery in Hosted, the Cyrus GitHub App owner must set **Permissions & events → Organization permissions → Administration → Read-only** (`organization_administration: read`) and save. This is not repository Administration. An owner of **each organization** must then accept the new permission request under that organization's installed GitHub Apps settings; one organization's approval does not cover others. Keep the existing **Pull request review** webhook subscription enabled. Newly generated manifests include the permission; existing app registrations require a manual settings update. Manual App ID entry remains available if discovery is unavailable or approval is pending.

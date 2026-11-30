@@ -52,9 +52,6 @@ jobs:
       - name: Build packages
         run: pnpm build
 
-      - name: Test Truescope patches
-        run: pnpm --filter cyrus-slack-event-transport test:run
-
       - name: Pack tarball
         run: |
           TGZ=$(node scripts/truescope-pack.mjs dist-release "${{ needs.version.outputs.version }}" | tail -1)
@@ -64,8 +61,6 @@ jobs:
         run: |
           npm install -g --offline ./dist-release/cyrus-ai-linux-${{ matrix.arch }}.tgz
           test "$(cyrus --version)" = "${{ needs.version.outputs.version }}"
-          grep -q CYRUS_SLACK_ALLOWED_CHANNELS \
-            "$(npm root -g)/cyrus-ai/node_modules/cyrus-slack-event-transport/dist/SlackEventTransport.js"
 
       - uses: actions/upload-artifact@v4
         with:

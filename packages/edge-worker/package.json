@@ -52,7 +52,7 @@
 		"fastify-mcp": "^2.1.0",
 		"file-type": "^21.3.2",
 		"ignore": "^7.0.5",
-		"node-forge": "1.4.4",
+		"node-forge": "1.6.0",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
@@ -60,7 +60,7 @@
 		"@types/node-forge": "^1.3.14",
 		"@typescript/native-preview": "7.0.0-dev.20260707.2",
 		"@vitest/coverage-v8": "^4.1.12",
-		"axios": "^1.21.0",
+		"axios": "~1.22.0",
 		"vitest": "^4.1.12",
 		"vitest-mock-extended": "^3.1.0"
 	},
